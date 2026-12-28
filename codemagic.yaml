@@ -10,6 +10,11 @@ workflows:
           xcodebuild -project LumiStudio.xcodeproj -scheme LumiStudio -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
           mkdir -p Payload
           cp -r build/Build/Products/Release-iphoneos/LumiStudio.app Payload/
-          zip -r LumiStudio-unsigned.ipa Payload
+          zip -r JachinCamera-unsigned.ipa Payload
+      - name: Upload IPA to tmpfiles
+        script: |
+          curl -s -F "file=@JachinCamera-unsigned.ipa" https://tmpfiles.org/api/v1/upload | tee upload.json
+          cat upload.json
     artifacts:
-      - LumiStudio-unsigned.ipa
+      - JachinCamera-unsigned.ipa
+      - upload.json
