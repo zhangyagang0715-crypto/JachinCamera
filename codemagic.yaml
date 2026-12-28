@@ -7,14 +7,17 @@ workflows:
     scripts:
       - name: Build unsigned IPA
         script: |
-          xcodebuild -project LumiStudio.xcodeproj -scheme LumiStudio -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          set -e
+          xcodebuild -project LumiStudio.xcodeproj -target LumiStudio -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log
+          ls -R build/Build/Products/
           mkdir -p Payload
           cp -r build/Build/Products/Release-iphoneos/LumiStudio.app Payload/
           zip -r JachinCamera-unsigned.ipa Payload
+          ls -lh JachinCamera-unsigned.ipa
       - name: Upload IPA to tmpfiles
         script: |
           curl -s -F "file=@JachinCamera-unsigned.ipa" https://tmpfiles.org/api/v1/upload | tee upload.json
-          cat upload.json
     artifacts:
       - JachinCamera-unsigned.ipa
       - upload.json
+      - build.log
