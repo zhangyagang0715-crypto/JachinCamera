@@ -1,0 +1,15 @@
+workflows:
+  ios-unsigned-ipa:
+    name: iOS Unsigned IPA
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Build unsigned IPA
+        script: |
+          xcodebuild -project LumiStudio.xcodeproj -scheme LumiStudio -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/LumiStudio.app Payload/
+          zip -r LumiStudio-unsigned.ipa Payload
+    artifacts:
+      - LumiStudio-unsigned.ipa
