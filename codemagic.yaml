@@ -8,7 +8,7 @@ workflows:
       - name: Build unsigned IPA
         script: |
           set -euo pipefail
-          xcodebuild -project LumiStudio.xcodeproj -target LumiStudio -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log
+          xcodebuild -project LumiStudio.xcodeproj -scheme LumiStudio -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log
           ls -R build/Build/Products/
           mkdir -p Payload
           cp -r build/Build/Products/Release-iphoneos/LumiStudio.app Payload/
