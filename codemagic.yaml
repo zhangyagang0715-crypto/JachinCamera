@@ -7,13 +7,17 @@ workflows:
     scripts:
       - name: Build unsigned IPA
         script: |
-          set -e
+          set -euo pipefail
           xcodebuild -project LumiStudio.xcodeproj -target LumiStudio -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log
           ls -R build/Build/Products/
           mkdir -p Payload
           cp -r build/Build/Products/Release-iphoneos/LumiStudio.app Payload/
+          test -x Payload/LumiStudio.app/LumiStudio
           zip -r JachinCamera-unsigned.ipa Payload
           ls -lh JachinCamera-unsigned.ipa
+          size=$(stat -f%z JachinCamera-unsigned.ipa)
+          echo "IPA size: $size bytes"
+          if [ "$size" -lt 100000 ]; then echo "ERROR: IPA too small, build failed"; exit 1; fi
       - name: Upload IPA to tmpfiles
         script: |
           curl -s -F "file=@JachinCamera-unsigned.ipa" https://tmpfiles.org/api/v1/upload | tee upload.json
