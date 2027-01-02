@@ -18,6 +18,6 @@ struct ContentView: View {
                 .tabItem { Label("显影", systemImage: "slider.horizontal.3") }
                 .tag(2)
         }
-        .tint(.orange)
+        .tint(.yellow)
     }
 }

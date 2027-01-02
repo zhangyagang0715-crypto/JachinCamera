@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import Foundation
 import UIKit
 
@@ -10,12 +11,20 @@ final class CameraService: NSObject, ObservableObject {
     @Published private(set) var isCapturing = false
     @Published private(set) var isFrontCamera = false
     @Published var errorMessage: String?
+    /// Live filtered preview frame; nil until the first frame arrives.
+    @Published private(set) var previewFrame: UIImage?
+    /// Filter applied to the live preview. Set from the UI.
+    var livePresetID: String = "fuji_nc" {
+        didSet { previewProcessor.presetID = livePresetID }
+    }
 
     let session = AVCaptureSession()
     private let output = AVCapturePhotoOutput()
     private let sessionQueue = DispatchQueue(label: "LumiStudio.CameraSession", qos: .userInitiated)
     private var videoInput: AVCaptureDeviceInput?
     private var captureCompletion: ((Data?, String?) -> Void)?
+    private let videoOutput = AVCaptureVideoDataOutput()
+    private let previewProcessor = PreviewProcessor()
 
     func requestAccessAndConfigure() {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -64,7 +73,8 @@ final class CameraService: NSObject, ObservableObject {
             guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
                   let input = try? AVCaptureDeviceInput(device: camera),
                   self.session.canAddInput(input),
-                  self.session.canAddOutput(self.output) else {
+                  self.session.canAddOutput(self.output),
+                  self.session.canAddOutput(self.videoOutput) else {
                 self.session.commitConfiguration()
                 Task { @MainActor in
                     self.isConfiguring = false
@@ -75,6 +85,17 @@ final class CameraService: NSObject, ObservableObject {
 
             self.session.addInput(input)
             self.session.addOutput(self.output)
+            self.session.addOutput(self.videoOutput)
+            self.videoOutput.alwaysDiscardsLateVideoFrames = true
+            self.videoOutput.videoSettings = [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+            ]
+            self.previewProcessor.onFrame = { [weak self] image in
+                Task { @MainActor in self?.previewFrame = image }
+            }
+            self.videoOutput.setSampleBufferDelegate(
+                self.previewProcessor,
+                queue: DispatchQueue(label: "LumiStudio.PreviewFrames", qos: .userInitiated))
             // Must raise the output ceiling before requesting .quality on a
             // capture; requesting more than maxPhotoQualityPrioritization
             // throws an exception and crashes on shutter tap.
@@ -193,5 +214,39 @@ extension CameraService: AVCapturePhotoCaptureDelegate {
         Task { @MainActor in
             self.finishCapture(data: data, message: message)
         }
+    }
+}
+
+
+/// Renders camera frames through the selected film filter for the live
+/// preview. Runs on its own serial queue; throttled to ~20 fps and
+/// downscaled so the preview stays smooth.
+final class PreviewProcessor: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+    var presetID: String = "fuji_nc"
+    var onFrame: ((UIImage) -> Void)?
+    private let context = CIContext(options: [.useSoftwareRenderer: false])
+    private var lastFrameTime: CFTimeInterval = 0
+
+    func captureOutput(_ output: AVCaptureOutput,
+                       didOutput sampleBuffer: CMSampleBuffer,
+                       from connection: AVCaptureConnection) {
+        let now = CACurrentMediaTime()
+        guard now - lastFrameTime > 0.05 else { return }
+        lastFrameTime = now
+        guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        var image = CIImage(cvPixelBuffer: buffer)
+        // Portrait orientation for the back/front camera feed.
+        image = image.oriented(.right)
+        // Downscale for preview performance.
+        let scale = 720 / max(image.extent.width, 1)
+        if scale < 1 {
+            image = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        }
+        if let cube = FilmEngine.cubeFilter(for: presetID) {
+            cube.inputImage = image
+            image = cube.outputImage?.cropped(to: image.extent) ?? image
+        }
+        guard let cg = context.createCGImage(image, from: image.extent) else { return }
+        onFrame?(UIImage(cgImage: cg))
     }
 }
