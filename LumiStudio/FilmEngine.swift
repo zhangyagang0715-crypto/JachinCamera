@@ -127,17 +127,23 @@ enum FilmEngine {
     private static var cache: [String: Data] = [:]
     private static let cacheLock = NSLock()
 
-    static func apply(_ presetID: String, to input: CIImage) -> CIImage {
-        guard let profile = profiles[presetID] else { return input }
-        let data = lutData(for: presetID, profile: profile)
-        guard let filter = CIFilter(name: "CIColorCubeWithColorSpace") else { return input }
-        filter.setValue(input, forKey: kCIInputImageKey)
+    /// Creates a configured Core Image cube filter for the camera preview.
+    /// The same cached LUT data is used by still-photo development.
+    static func cubeFilter(for presetID: String) -> CIFilter? {
+        guard let profile = profiles[presetID],
+              let filter = CIFilter(name: "CIColorCubeWithColorSpace") else { return nil }
         filter.setValue(cubeSize, forKey: "inputCubeDimension")
-        filter.setValue(data, forKey: "inputCubeData")
+        filter.setValue(lutData(for: presetID, profile: profile), forKey: "inputCubeData")
         if let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) {
             filter.setValue(colorSpace, forKey: "inputColorSpace")
         }
-        return filter.outputImage ?? input
+        return filter
+    }
+
+    static func apply(_ presetID: String, to input: CIImage) -> CIImage {
+        guard let filter = cubeFilter(for: presetID) else { return input }
+        filter.setValue(input, forKey: kCIInputImageKey)
+        return filter.outputImage?.cropped(to: input.extent) ?? input
     }
 
     private static func lutData(for id: String, profile: Profile) -> Data {

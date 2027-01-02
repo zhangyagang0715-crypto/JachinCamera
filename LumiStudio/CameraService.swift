@@ -222,7 +222,20 @@ extension CameraService: AVCapturePhotoCaptureDelegate {
 /// preview. Runs on its own serial queue; throttled to ~20 fps and
 /// downscaled so the preview stays smooth.
 final class PreviewProcessor: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
-    var presetID: String = "fuji_nc"
+    private let presetLock = NSLock()
+    private var storedPresetID: String = "fuji_nc"
+    var presetID: String {
+        get {
+            presetLock.lock()
+            defer { presetLock.unlock() }
+            return storedPresetID
+        }
+        set {
+            presetLock.lock()
+            storedPresetID = newValue
+            presetLock.unlock()
+        }
+    }
     var onFrame: ((UIImage) -> Void)?
     private let context = CIContext(options: [.useSoftwareRenderer: false])
     private var lastFrameTime: CFTimeInterval = 0
@@ -242,7 +255,8 @@ final class PreviewProcessor: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         if scale < 1 {
             image = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         }
-        if let cube = FilmEngine.cubeFilter(for: presetID) {
+        let activePresetID = presetID
+        if let cube = FilmEngine.cubeFilter(for: activePresetID) {
             cube.inputImage = image
             image = cube.outputImage?.cropped(to: image.extent) ?? image
         }
