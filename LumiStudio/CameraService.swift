@@ -1,6 +1,9 @@
 import AVFoundation
 import CoreImage
+import CoreVideo
 import Foundation
+import ImageIO
+import QuartzCore
 import UIKit
 
 @MainActor
@@ -221,7 +224,7 @@ extension CameraService: AVCapturePhotoCaptureDelegate {
 /// Renders camera frames through the selected film filter for the live
 /// preview. Runs on its own serial queue; throttled to ~20 fps and
 /// downscaled so the preview stays smooth.
-final class PreviewProcessor: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+final class PreviewProcessor: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     private let presetLock = NSLock()
     private var storedPresetID: String = "fuji_nc"
     var presetID: String {
