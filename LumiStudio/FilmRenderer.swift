@@ -11,7 +11,22 @@ struct FilmRenderer {
 
     func render(_ image: UIImage, settings: FilmSettings) -> UIImage? {
         guard var output = makeInput(image) else { return nil }
+        let original = output
         output = applyPreset(settings.presetID, to: output)
+        // Filter intensity: blend the filtered result over the retained
+        // original negative. 0 keeps the negative untouched.
+        let intensity = min(1, max(0, settings.filterIntensity))
+        if intensity < 1 {
+            let alpha = CIFilter.colorMatrix()
+            alpha.inputImage = output
+            alpha.aVector = CIVector(x: 0, y: 0, z: 0, w: CGFloat(intensity))
+            if let faded = alpha.outputImage {
+                let blend = CIFilter.sourceOverCompositing()
+                blend.inputImage = faded
+                blend.backgroundImage = original
+                output = blend.outputImage?.cropped(to: original.extent) ?? output
+            }
+        }
 
         let exposure = CIFilter.exposureAdjust()
         exposure.inputImage = output

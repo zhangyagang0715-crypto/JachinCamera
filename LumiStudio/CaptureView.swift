@@ -1,9 +1,12 @@
+import PhotosUI
 import SwiftUI
 
 struct CaptureView: View {
     @EnvironmentObject private var library: PhotoLibraryStore
     @StateObject private var camera = CameraService()
     @State private var useRAW = false
+    @State private var selectedPresetID = "fuji_nc"
+    @State private var pickerItem: PhotosPickerItem?
     @State private var status = "准备相机…"
 
     var body: some View {
@@ -40,6 +43,23 @@ struct CaptureView: View {
 
                 Spacer()
 
+                // Filter selection: applies to the developed copy; the
+                // original negative is always retained untouched.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(FilmSettings.presets) { preset in
+                            Button(preset.name) { selectedPresetID = preset.id }
+                                .font(.caption.weight(selectedPresetID == preset.id ? .bold : .regular))
+                                .padding(.horizontal, 12).padding(.vertical, 7)
+                                .background(selectedPresetID == preset.id ? Color.orange : Color.black.opacity(0.45),
+                                            in: Capsule())
+                                .foregroundStyle(.white)
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                }
+                .padding(.bottom, 10)
+
                 HStack(alignment: .center) {
                     Button {
                         camera.switchCamera()
@@ -62,8 +82,10 @@ struct CaptureView: View {
                                 return
                             }
                             do {
-                                try library.importImageData(data)
-                                status = "已保存到观片台"
+                                let settings = FilmSettings.defaults(for: selectedPresetID)
+                                let id = try library.importImageData(data, settings: settings)
+                                try library.develop(photoID: id)
+                                status = "底片已保留，成片已显影到观片台"
                             } catch {
                                 status = "保存失败：\(error.localizedDescription)"
                             }
@@ -82,10 +104,13 @@ struct CaptureView: View {
 
                     Spacer()
 
-                    Image(systemName: camera.isFrontCamera ? "person.crop.circle" : "camera.metering.center.weighted")
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(.white)
-                        .frame(width: 54, height: 54)
+                    PhotosPicker(selection: $pickerItem, matching: .images) {
+                        Image(systemName: "photo.on.rectangle")
+                            .font(.system(size: 22, weight: .medium))
+                            .foregroundStyle(.white)
+                            .frame(width: 54, height: 54)
+                            .background(.black.opacity(0.35), in: Circle())
+                    }
                 }
                 Text(camera.isCapturing ? "正在处理照片…" : status)
                     .font(.caption)
@@ -103,6 +128,23 @@ struct CaptureView: View {
         }
         .onChange(of: camera.errorMessage) { _, message in
             if let message { status = message }
+        }
+        .onChange(of: pickerItem) { _, item in
+            Task {
+                guard let item else { return }
+                do {
+                    guard let data = try await item.loadTransferable(type: Data.self) else {
+                        throw PhotoStoreError.invalidImage
+                    }
+                    let settings = FilmSettings.defaults(for: selectedPresetID)
+                    let id = try library.importImageData(data, settings: settings)
+                    try library.develop(photoID: id)
+                    status = "已从系统相册导入，底片保留、成片已显影"
+                } catch {
+                    status = "导入失败：\(error.localizedDescription)"
+                }
+                pickerItem = nil
+            }
         }
     }
 }

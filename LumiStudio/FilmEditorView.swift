@@ -59,7 +59,16 @@ struct FilmEditorView: View {
                 }
 
                 Section("胶片配方") {
-                    Picker("预设", selection: $settings.presetID) {
+                    Picker("预设", selection: Binding(
+                        get: { settings.presetID },
+                        set: { newPreset in
+                            // Each filter loads its own parameter defaults;
+                            // tweaks after that belong to this photo.
+                            let intensity = settings.filterIntensity
+                            settings = FilmSettings.defaults(for: newPreset)
+                            settings.filterIntensity = intensity
+                        }
+                    )) {
                         ForEach(FilmSettings.presetGroups) { group in
                             Section(group.title) {
                                 ForEach(group.presets) { preset in
@@ -79,6 +88,7 @@ struct FilmEditorView: View {
                         }
                         .padding(.vertical, 3)
                     }
+                    slider("滤镜强度", value: $settings.filterIntensity, range: 0...1)
                     slider("曝光", value: $settings.exposure, range: -3...3)
                     slider("色温", value: $settings.temperature, range: -100...100)
                     slider("色调", value: $settings.tint, range: -100...100)
@@ -125,6 +135,9 @@ struct FilmEditorView: View {
                 }
                 previewImage = nil
                 exportURL = nil
+            }
+            .onChange(of: settings) { _, _ in
+                if selectedPhotoID != nil { refreshPreview() }
             }
         }
     }

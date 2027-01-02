@@ -75,7 +75,10 @@ final class CameraService: NSObject, ObservableObject {
 
             self.session.addInput(input)
             self.session.addOutput(self.output)
-            self.output.isHighResolutionCaptureEnabled = true
+            // Must raise the output ceiling before requesting .quality on a
+            // capture; requesting more than maxPhotoQualityPrioritization
+            // throws an exception and crashes on shutter tap.
+            self.output.maxPhotoQualityPrioritization = .quality
             if self.output.isLivePhotoCaptureSupported {
                 self.output.isLivePhotoCaptureEnabled = false
             }
@@ -169,7 +172,7 @@ final class CameraService: NSObject, ObservableObject {
         } else {
             settings = AVCapturePhotoSettings()
         }
-        settings.photoQualityPrioritization = .quality
+        settings.photoQualityPrioritization = .balanced
         output.capturePhoto(with: settings, delegate: self)
     }
 

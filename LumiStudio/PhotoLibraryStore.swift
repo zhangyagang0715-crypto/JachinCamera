@@ -18,16 +18,27 @@ final class PhotoLibraryStore: ObservableObject {
 
     func fileURL(for name: String) -> URL { documentsURL.appendingPathComponent(name) }
 
-    func importImageData(_ data: Data, fileExtension: String? = nil) throws {
+    /// The imported/captured file is the retained original negative; it is
+    /// never overwritten. Developed results are separate files.
+    @discardableResult
+    func importImageData(_ data: Data, fileExtension: String? = nil,
+                         settings: FilmSettings = FilmSettings()) throws -> UUID {
         guard !data.isEmpty else { throw PhotoStoreError.invalidImage }
         let resolvedExtension = fileExtension ?? Self.fileExtension(for: data)
         let name = "original-\(UUID().uuidString).\(resolvedExtension)"
         let destination = fileURL(for: name)
         try data.write(to: destination, options: .atomic)
+        var photo = FilmPhoto(originalFilename: name)
+        photo.settings = settings
         var updated = photos
-        updated.insert(FilmPhoto(originalFilename: name), at: 0)
+        updated.insert(photo, at: 0)
         do { try saveIndex(updated); photos = updated }
         catch { try? FileManager.default.removeItem(at: destination); throw error }
+        return photo.id
+    }
+
+    func originalImage(for photo: FilmPhoto) -> UIImage? {
+        UIImage(contentsOfFile: fileURL(for: photo.originalFilename).path)
     }
 
     func addCapturedFile(_ data: Data, fileExtension: String) throws {
