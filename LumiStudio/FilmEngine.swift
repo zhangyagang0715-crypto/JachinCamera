@@ -1,7 +1,11 @@
 import CoreImage
 import Foundation
 
-/// LumiStudio Film Engine 1.0, integrated into JachinCamera.
+/// LumiStudio Film Engine 1.0 + 2.0 merged, integrated into JachinCamera.
+/// 1.0 supplies the negative->print density pipeline; 2.0 supplies per-recipe
+/// shadow/highlight tint, fade and halation-tint refinement parameters
+/// (shadow lift scaled down: the 2.0 cube LUTs lift black to 0.24-0.33,
+/// which washes out on a phone display).
 ///
 /// Pipeline (per channel, in linear light):
 ///   scene exposure -> negative dye density (H&D-style sigmoid curve)
@@ -91,6 +95,30 @@ enum FilmEngine {
                                   saturation: 0.88, coupling: coupling(0.07)),
     ]
 
+
+    /// Film Engine 2.0 refinement parameters (shadow/highlight tint, fade,
+    /// halation tint), keyed by the same preset IDs. Leica Chrome and
+    /// Cinelike V have no 2.0 counterpart; theirs are derived from the
+    /// Leica / Panasonic entries in the same spirit.
+    struct Refinement {
+        var shadowTint: (Double, Double, Double)
+        var highlightTint: (Double, Double, Double)
+        var fade: Double
+        var halation: Double
+    }
+
+    static let refinements: [String: Refinement] = [
+        "fuji_nc": Refinement(shadowTint: (0.965, 1.012, 1.025), highlightTint: (1.025, 1.012, 0.982), fade: 0.018, halation: 0.012),
+        "fuji_cc": Refinement(shadowTint: (0.925, 1.018, 1.075), highlightTint: (1.045, 1.012, 0.955), fade: 0.006, halation: 0.009),
+        "ricoh_positive": Refinement(shadowTint: (0.975, 1.012, 0.985), highlightTint: (1.025, 1.018, 1.000), fade: 0.000, halation: 0.006),
+        "ricoh_negative": Refinement(shadowTint: (1.018, 0.995, 0.965), highlightTint: (1.035, 1.012, 0.975), fade: 0.035, halation: 0.020),
+        "hasselblad_natural": Refinement(shadowTint: (0.985, 1.008, 1.012), highlightTint: (1.018, 1.012, 1.000), fade: 0.008, halation: 0.004),
+        "leica_natural": Refinement(shadowTint: (0.985, 0.995, 1.018), highlightTint: (1.035, 1.012, 0.985), fade: 0.004, halation: 0.008),
+        "leica_chrome": Refinement(shadowTint: (0.970, 0.995, 1.030), highlightTint: (1.020, 1.008, 0.980), fade: 0.006, halation: 0.006),
+        "lumix_cinema": Refinement(shadowTint: (0.990, 1.008, 1.018), highlightTint: (1.012, 1.008, 1.000), fade: 0.006, halation: 0.003),
+        "lumix_cinelike_v": Refinement(shadowTint: (0.985, 1.005, 1.015), highlightTint: (1.020, 1.010, 0.995), fade: 0.003, halation: 0.005),
+    ]
+
     static func supports(_ presetID: String) -> Bool { profiles[presetID] != nil }
 
     // MARK: - LUT generation
@@ -126,7 +154,7 @@ enum FilmEngine {
                     let r = Double(red) / Double(size - 1)
                     let g = Double(green) / Double(size - 1)
                     let b = Double(blue) / Double(size - 1)
-                    let out = render(r: r, g: g, b: b, profile: profile)
+                    let out = render(r: r, g: g, b: b, profile: profile, refinement: refinements[id])
                     floats.append(Float(out.0))
                     floats.append(Float(out.1))
                     floats.append(Float(out.2))
@@ -139,9 +167,14 @@ enum FilmEngine {
         return data
     }
 
+    private static func smoothstep(_ a: Double, _ b: Double, _ x: Double) -> Double {
+        let t = min(1, max(0, (x - a) / (b - a)))
+        return t * t * (3 - 2 * t)
+    }
+
     /// One pixel through negative -> print. Input/output are sRGB-encoded;
     /// the density model runs in linear light.
-    static func render(r: Double, g: Double, b: Double, profile p: Profile) -> (Double, Double, Double) {
+    static func render(r: Double, g: Double, b: Double, profile p: Profile, refinement: Refinement? = nil) -> (Double, Double, Double) {
         let linear = [pow(max(0, r), 2.2), pow(max(0, g), 2.2), pow(max(0, b), 2.2)]
         let dMin = [p.dMin.0, p.dMin.1, p.dMin.2]
         let dMax = [p.dMax.0, p.dMax.1, p.dMax.2]
@@ -172,6 +205,26 @@ enum FilmEngine {
         let luma = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2]
         for i in 0..<3 {
             out[i] = min(1, max(0, luma + (out[i] - luma) * p.saturation))
+        }
+
+        // Film Engine 2.0 refinement: shadow/highlight split tint, gentle
+        // fade and a red-leaning halation tint on bright areas.
+        if let refinement {
+            let lum = min(1, max(0, 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2]))
+            let high = smoothstep(0.38, 0.98, lum)
+            let shadow = [refinement.shadowTint.0, refinement.shadowTint.1, refinement.shadowTint.2]
+            let highlight = [refinement.highlightTint.0, refinement.highlightTint.1, refinement.highlightTint.2]
+            for i in 0..<3 {
+                out[i] *= shadow[i] + (highlight[i] - shadow[i]) * high
+            }
+            out[0] += refinement.fade * 0.030
+            out[1] += refinement.fade * 0.026
+            out[2] += refinement.fade * 0.021
+            let bloom = smoothstep(0.72, 1.0, lum) * refinement.halation
+            out[0] += bloom
+            out[1] += bloom * 0.22
+            out[2] += bloom * 0.08
+            for i in 0..<3 { out[i] = min(1, max(0, out[i])) }
         }
         return (pow(out[0], 1 / 2.2), pow(out[1], 1 / 2.2), pow(out[2], 1 / 2.2))
     }
