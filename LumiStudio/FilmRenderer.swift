@@ -94,6 +94,12 @@ struct FilmRenderer {
     }
 
     private func applyPreset(_ id: String, to input: CIImage) -> CIImage {
+        // Curated presets run through the Film Engine negative->print pipeline
+        // (baked 32^3 LUT). Legacy IDs below keep their Core Image recipes so
+        // older photo records still render.
+        if FilmEngine.supports(id) {
+            return FilmEngine.apply(id, to: input)
+        }
         let recipe: Recipe
         switch id {
         case "warm": recipe = Recipe(contrast: 1.04, saturation: 1.02, warmth: 280, tint: 4, lift: 0.02, red: 0.02, blue: -0.01, highlight: 0.04)
@@ -109,7 +115,7 @@ struct FilmRenderer {
         // Fujifilm modes: independent approximations guided by public descriptions of tone and color.
         case "fuji_fujicolor": recipe = Recipe(contrast: 1.08, saturation: 0.78, warmth: 35, tint: 1, lift: 0.012, shadow: 0.06, curve: 0.08)
         case "fuji_provia": recipe = Recipe(contrast: 1.02, saturation: 1.02, curve: 0.015)
-        case "fuji_velvia", "fuji_vivid": recipe = Recipe(contrast: 1.16, saturation: 1.34, vibrance: 0.32, curve: 0.12, highlight: 0.04)
+        case "fuji_velvia", "fuji_vivid": recipe = Recipe(contrast: 1.16, saturation: 1.34, highlight: 0.04, vibrance: 0.32, curve: 0.12)
         case "fuji_astia", "fuji_mellow": recipe = Recipe(contrast: 0.94, saturation: 1.04, warmth: 55, tint: 2, shadow: 0.16, highlight: 0.18, curve: -0.06)
         case "fuji_classic_chrome": recipe = Recipe(contrast: 1.12, saturation: 0.76, warmth: -65, tint: -3, lift: 0.012, red: 0.006, blue: 0.018, shadow: 0.04, curve: 0.10)
         case "fuji_reala_ace": recipe = Recipe(contrast: 1.10, saturation: 0.98, warmth: 8, shadow: 0.025, highlight: 0.02, curve: 0.08)

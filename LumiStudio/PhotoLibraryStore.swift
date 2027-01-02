@@ -115,7 +115,7 @@ final class PhotoLibraryStore: ObservableObject {
         if identifier == UTType.heic.identifier || identifier == UTType.heif.identifier { return "heic" }
         if identifier == UTType.png.identifier { return "png" }
         if identifier == UTType.tiff.identifier { return "tiff" }
-        if UTType(rawValue: identifier).conforms(to: .rawImage) { return "dng" }
+        if let utType = UTType(identifier), utType.conforms(to: .rawImage) { return "dng" }
         if identifier == UTType.jpeg.identifier { return "jpg" }
         return "img"
     }
