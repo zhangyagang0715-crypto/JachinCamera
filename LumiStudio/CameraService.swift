@@ -260,7 +260,7 @@ final class PreviewProcessor: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         }
         let activePresetID = presetID
         if let cube = FilmEngine.cubeFilter(for: activePresetID) {
-            cube.inputImage = image
+            cube.setValue(image, forKey: kCIInputImageKey)
             image = cube.outputImage?.cropped(to: image.extent) ?? image
         }
         guard let cg = context.createCGImage(image, from: image.extent) else { return }
